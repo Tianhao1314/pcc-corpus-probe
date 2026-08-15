@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pcc-corpus-probe"
+version = "0.1.0"
+description = "Multiscale occupancy statistics and distribution shift for point cloud corpora"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "Tianhao Wu"}]
+keywords = ["point cloud", "occupancy", "voxelisation", "dataset shift", "point cloud compression"]
+dependencies = ["numpy>=1.21", "scipy>=1.7", "matplotlib>=3.4"]
+
+[project.optional-dependencies]
+h5 = ["h5py>=3.0"]
+dev = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/Tianhao1314/pcc-corpus-probe"
+
+[tool.setuptools.packages.find]
+include = ["pcc_corpus_probe*"]
