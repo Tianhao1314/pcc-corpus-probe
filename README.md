@@ -1,15 +1,17 @@
-# pcc-corpus-probe
+# Comparing point cloud datasets across scales
 
-Multiscale **occupancy** statistics for point cloud corpora, and a measure of
-how far apart two corpora sit.
+[Interactive example](https://tianhao1314.github.io/#experiment) · [Occupancy statistics](pcc_corpus_probe/occupancy_stats.py) · [Distribution distances](pcc_corpus_probe/shift.py) · [Tests](tests/)
 
-It answers one question, before you spend a week of GPU time on it:
+Do the training and evaluation datasets have similar spatial structure? I built **pcc-corpus-probe** to compare the distribution of occupied children in octrees at each level. It reads geometry directly from PLY or HDF5 files and runs on a CPU.
 
-> **Is this training corpus the same kind of data as the corpus I am going to
-> be evaluated on?**
+**Why keep the distribution?** At level 5 of the synthetic example below, the two datasets have almost the same mean. Their histograms tell a different story.
 
-There is no codec in this repository, and no learned model. It looks only at
-where the points are.
+| Synthetic dataset | Mean occupied children | Parents with exactly four occupied children |
+| --- | ---: | ---: |
+| Sphere surfaces | 3.935 | 913 / 4,640 (19.7%) |
+| Simulated LiDAR scan lines | 3.879 | 1,472 / 1,856 (79.3%) |
+
+The histograms measure geometry. The example uses four generated point clouds per group and makes no prediction about compression performance.
 
 ![occupancy density and distribution shift for two synthetic corpora](examples/surfaces_vs_scanlines.png)
 
@@ -18,8 +20,8 @@ where the points are.
 ```bash
 git clone https://github.com/Tianhao1314/pcc-corpus-probe
 cd pcc-corpus-probe
-pip install -e .          # numpy, scipy, matplotlib
-pytest -q                 # 61 tests
+python -m pip install -e '.[dev,h5]'
+python -m pytest -q
 ```
 
 The package ships generators for synthetic point clouds, so the example below
@@ -54,7 +56,7 @@ Octree depth 7; each cloud voxelised into its own cubic bounding box.
 followed by the per-level table and a paragraph on how to read it.
 
 Point it at your own data by replacing the two directories; `.ply` is read
-natively, `.h5` needs `pip install 'pcc-corpus-probe[h5]'`.
+natively, `.h5` needs `python -m pip install -e '.[h5]'`.
 
 ```bash
 python -m pcc_corpus_probe stats  DIR                 # one corpus
@@ -73,7 +75,7 @@ For every level `l` the probe records the **occupancy density**
 
 ```
 d(l) = (occupied voxels at level l) / (occupied voxels at level l-1)
-     = the mean number of occupied children per occupied parent,  in (1, 8]
+     = the mean number of occupied children per occupied parent,  in [1, 8]
 ```
 
 This is the quantity a multiscale representation is implicitly conditioned on:
@@ -130,12 +132,9 @@ invented here.
   Signed: positive means corpus A is the denser of the two at that level. Read
   with the usual convention that |d| ≈ 0.2 is small, 0.5 medium, 0.8 large.
 
-The **per-level curve matters more than the headline number**. A shift confined
-to fine levels means the corpora differ in surface sampling density. A shift
-that persists into coarse levels means they differ in overall geometry, which
-is the harder kind of difference to train through.
+**Read the per-level curve.** Fine-scale differences can reveal sampling effects, while coarse differences can reflect scene geometry. The most useful next step is to inspect representative clouds at the levels with the largest differences.
 
-Two reported aggregates, because neither alone is honest: the unweighted mean
+The report includes two averages. the unweighted mean
 over levels treats every scale equally, while the parent-weighted mean is
 dominated by the fine levels, where nearly all parents live. They can disagree,
 and when they do that disagreement is the finding.
@@ -144,55 +143,12 @@ Coarse levels hold only a handful of parents, so their per-level distances rest
 on very little evidence. Levels with fewer than 100 occupied parents are still
 shown in the table but are not eligible to be reported as the peak.
 
-## Where this came from
+## Interpretation and limitations
 
-This is the corpus-statistics half of an attribution analysis from my master's
-thesis on learned point cloud attribute compression. A model trained from
-scratch underperformed the published result, and the question was why. The
-conclusion was that the gap was attributable to **the density statistics of the
-training corpus**, rather than to an implementation defect, the rate–distortion
-weighting, the training schedule, or the capacity of the transform. The
-evidence was a **rank reversal**: the model trained on our own corpus won on
-that corpus and lost on the evaluation sequences. A related finding was that
-the multiscale construction degrades markedly on sparse point clouds — a
-cross-density generalisation boundary.
-
-Being precise about what is and is not in this repository:
-
-- **Here:** the corpus-side measurement — occupancy statistics and the shift
-  between two corpora. It needs no codec and no trained model, which is why it
-  can be released on its own.
-- **Not here:** the thesis experiments themselves, the codec, any trained
-  weights, and any dataset. Also not here is the other half of the analysis —
-  a training-side probe that fine-tunes converged weights on a candidate corpus
-  for a single epoch and measures how far the operating point is dragged. That
-  one requires the codec, so it is not part of this release.
-
-No thesis measurements are reproduced here, and the tool has not been validated
-against a rate–distortion outcome. See the limitations below.
-
-## Limitations
-
-Stated plainly, because the tool is easy to over-read:
-
-- **It measures occupancy structure, not compression performance.** It reports
-  no bitrate, no distortion, and no BD-rate, and nothing in it is calibrated
-  against any of those. A number from this tool is not a prediction of how a
-  codec will perform.
-- **It is a screening tool, not a predictive one.** A small shift is evidence
-  that two corpora are structured alike; it is *not* evidence that a model
-  trained on one will transfer to the other. It only rules out occupancy
-  statistics as the reason it would not.
-- **Geometry only.** Colour and reflectance are parsed and discarded. Two
-  corpora with identical occupancy and wildly different attribute statistics
-  are indistinguishable to this tool — which matters, given that attribute
-  coding is what the thesis was about.
-- **No calibration.** There is no threshold at which a shift becomes "too
-  large". The metrics are interpretable in their own units and useful for
-  ranking candidate corpora against one another; they do not come with a
-  decision rule, and I have not established one.
-- **The synthetic generators are idealised.** They separate cleanly by
-  construction, which makes them good tests and weak evidence about real data.
+- **Sampling matters.** A coarse level can contain very few parents. At fine levels, an undersampled solid can resemble a sparse scan. Check the saturation warning and repeat at a lower depth.
+- **Occupancy describes geometry.** Two clouds with identical occupied voxels can have completely different colors or reflectances.
+- **Transfer requires an experiment.** Similar histograms do not guarantee that a model will transfer. Use a held-out evaluation to test that hypothesis. There is no calibrated cutoff for an acceptable distance.
+- **Synthetic examples isolate variables.** Results from these generators describe the examples only.
 
 ## Tests
 
@@ -203,7 +159,7 @@ README claims rather than freezing snapshots:
   4.000** at every level, with zero spread — a closed-form case that catches
   octree indexing bugs;
 - the child histogram and the occupied-voxel counts agree exactly, and the
-  density stays within `(1, 8]` for every generator;
+  density stays within `[1, 8]` for every generator;
 - a corpus compared against itself gives exactly zero shift;
 - the 1-Wasserstein distance is symmetric, non-negative, obeys the triangle
   inequality, and spans exactly 7 between the two extreme distributions;
@@ -226,7 +182,7 @@ MIT — see [LICENSE](LICENSE).
 ## Related
 
 - [pcc-eval-toolkit](https://github.com/Tianhao1314/pcc-eval-toolkit) —
-  BD-rate / BD-PSNR, rate–distortion curves, MPEG-CTC-style reporting, and
+  BD-rate / BD-PSNR, rate–distortion curves, matched-quality comparisons and
   bit-exact round-trip verification.
 - [pcgcv2-reproduction](https://github.com/Tianhao1314/pcgcv2-reproduction) —
   a reproduction study of PCGCv2, multiscale point cloud geometry compression.
